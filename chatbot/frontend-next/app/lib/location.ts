@@ -356,7 +356,7 @@ async function callLocationApi<T>(init: RequestInit, fallback: string): Promise<
   try {
     res = await fetch(`${API_URL}/api/location`, { credentials: "include", ...init });
   } catch {
-    throw new LocationApiError("Could not reach the server. Check API connectivity.", 0);
+    throw new LocationApiError("Couldn't reach Zeno AI. Check your connection and try again.", 0);
   }
 
   let payload: unknown = null;

@@ -5,7 +5,7 @@ import Logo from "../ui/Logo";
 export default function TypingIndicator() {
   return (
     <div className="animate-fade-in flex gap-3" role="status" aria-label="Assistant is thinking">
-      <Logo size={30} className="mt-0.5 hidden rounded-lg shadow-e2 sm:block" />
+      <Logo size={30} className="mt-0.5 hidden sm:block" />
 
       <div
         className="flex h-8 items-center gap-2.5"
@@ -15,12 +15,12 @@ export default function TypingIndicator() {
           {[0, 1, 2].map((i) => (
             <span
               key={i}
-              className="animate-typing-bounce bg-brand block h-1.5 w-1.5 rounded-full"
+              className="animate-typing-bounce block h-1.5 w-1.5 rounded-full bg-fg-subtle"
               style={{ animationDelay: `${i * 0.18}s` }}
             />
           ))}
         </span>
-        <span className="shimmer-text text-small font-medium">Thinking</span>
+        <span className="working-text text-small font-medium">Thinking</span>
       </div>
     </div>
   );

@@ -23,6 +23,8 @@ interface ChatAreaProps {
   onCancelEdit: () => void;
   onSubmitEdit: (message: Message, text: string) => void;
   onRegenerate: (message: Message) => void;
+  /** Retry from the inline notice under a reply that failed part-way. */
+  onRetryError: (message: Message) => void;
 }
 
 /** Placeholder turns shown while an existing thread is being fetched. */
@@ -60,6 +62,7 @@ export default function ChatArea({
   onCancelEdit,
   onSubmitEdit,
   onRegenerate,
+  onRetryError,
 }: ChatAreaProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [userScrolledUp, setUserScrolledUp] = useState(false);
@@ -125,8 +128,10 @@ export default function ChatArea({
           isEmpty
             ? "overflow-hidden"
             : // Apple-style scroll edge: messages fade into the top bar
-              // instead of being cut off under it.
-              "scroll-edge-fade min-h-0 overflow-y-auto"
+              // instead of being cut off under it. The gutter is reserved on
+              // both sides so a classic scrollbar does not pull the message
+              // column off-centre from the composer below it.
+              "scroll-edge-fade min-h-0 overflow-y-auto [scrollbar-gutter:stable_both-edges]"
         )}
       >
         {isEmpty ? (
@@ -181,6 +186,7 @@ export default function ChatArea({
                         onCancelEdit={onCancelEdit}
                         onSubmitEdit={onSubmitEdit}
                         onRetry={onRegenerate}
+                        onRetryError={onRetryError}
                       />
                     ))}
 
@@ -198,9 +204,9 @@ export default function ChatArea({
                           aria-hidden
                         />
                         <div className="min-w-0">
-                          <p className="text-small font-medium text-fg">Message failed to send</p>
+                          <p className="text-small font-medium text-fg">Couldn&apos;t send your message</p>
                           <p className="mt-0.5 text-micro text-fg-muted">
-                            The server didn&apos;t respond. Check that the API is running.
+                            Check your connection and try again.
                           </p>
                         </div>
                       </div>
@@ -228,8 +234,8 @@ export default function ChatArea({
           aria-label="Scroll to latest message"
           title="Scroll to latest message"
           className={cn(
-            "animate-pop-in absolute bottom-3 left-1/2 z-20 flex h-9 w-9 -translate-x-1/2 items-center justify-center",
-            "glass-strong rounded-full text-fg-muted shadow-e2",
+            "tap-target animate-pop-in absolute bottom-3 left-1/2 z-20 flex h-9 w-9 -translate-x-1/2 items-center justify-center",
+            "rounded-full border border-line bg-raised text-fg-muted shadow-e2",
             "transition-colors duration-150 hover:text-accent-fg"
           )}
         >

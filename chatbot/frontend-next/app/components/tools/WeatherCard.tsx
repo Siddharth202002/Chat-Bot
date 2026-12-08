@@ -84,19 +84,9 @@ export default function WeatherCard({ data }: { data: Record<string, unknown> })
     <div
       className={cn(
         "animate-pop-in relative w-full max-w-sm overflow-hidden rounded-3xl p-5",
-        "glass-strong shadow-e2"
+        "border border-line-subtle bg-raised shadow-e1"
       )}
     >
-      {/* Soft sky wash behind the reading */}
-      <div
-        className="pointer-events-none absolute -right-10 -top-12 h-40 w-40 rounded-full bg-sky-300/40 blur-3xl dark:bg-sky-500/20"
-        aria-hidden
-      />
-      <div
-        className="pointer-events-none absolute -bottom-16 -left-10 h-40 w-40 rounded-full bg-violet-300/35 blur-3xl dark:bg-violet-500/20"
-        aria-hidden
-      />
-
       <div className="relative flex items-start justify-between gap-4">
         <div className="min-w-0">
           <p className="text-micro font-semibold uppercase tracking-wider text-fg-subtle">
@@ -108,7 +98,7 @@ export default function WeatherCard({ data }: { data: Record<string, unknown> })
             </p>
           )}
           <p className="mt-2 flex items-start text-fg">
-            <span className="text-[2.75rem] font-semibold leading-none tracking-tight">
+            <span className="text-metric">
               {Math.round(temperature)}
             </span>
             <span className="ml-0.5 mt-1 text-body-lg font-medium text-fg-muted">{tempUnit}</span>
@@ -123,7 +113,7 @@ export default function WeatherCard({ data }: { data: Record<string, unknown> })
         </div>
 
         <div className="flex flex-col items-end gap-2">
-          <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-brand text-white shadow-glow">
+          <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-accent-subtle text-accent-fg">
             <Icon className="h-7 w-7" strokeWidth={1.75} aria-hidden />
           </span>
           {(high !== null || low !== null) && (
@@ -139,7 +129,7 @@ export default function WeatherCard({ data }: { data: Record<string, unknown> })
       {stats.length > 0 && (
         <dl className="relative mt-4 grid grid-cols-3 gap-2">
           {stats.map(({ icon: StatIcon, label, value }) => (
-            <div key={label} className="rounded-2xl bg-raised/70 px-3 py-2 dark:bg-white/5">
+            <div key={label} className="rounded-2xl bg-inset px-3 py-2">
               <dt className="flex items-center gap-1 text-micro text-fg-subtle">
                 <StatIcon className="h-3 w-3" strokeWidth={2} aria-hidden />
                 {label}

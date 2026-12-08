@@ -86,7 +86,7 @@ export default function LocationStatus({
       <div
         className={cn(
           "mx-auto flex w-full max-w-3xl flex-col gap-1.5 pt-2",
-          isFailure && "glass-strong rounded-2xl p-3 shadow-e1"
+          isFailure && "rounded-2xl border border-line-subtle bg-raised p-3 shadow-e1"
         )}
       >
         <div className="flex items-center gap-2">

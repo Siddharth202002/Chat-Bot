@@ -3,7 +3,7 @@
 import { closeDanglingMarkup } from "@/app/lib/streamingMarkdown";
 import type { ToolActivity } from "@/app/lib/tools";
 import { cn } from "@/app/lib/utils";
-import { Check, Copy, Pencil, RotateCcw } from "lucide-react";
+import { AlertCircle, Check, Copy, Pencil, RotateCcw } from "lucide-react";
 import {
   isValidElement,
   memo,
@@ -16,7 +16,7 @@ import {
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
-import ToolActivityList from "../tools/ToolCard";
+import ToolActivityList, { isResultCard } from "../tools/ToolCard";
 import Button from "../ui/Button";
 import Logo from "../ui/Logo";
 
@@ -41,7 +41,20 @@ export interface Message {
   tools?: ToolActivity[];
   role: "user" | "assistant";
   content: string;
-  timestamp: Date;
+  /** When the message was written. Null for history saved before the server recorded it. */
+  timestamp: Date | null;
+  /**
+   * Set when the reply failed part-way. Rendered as a notice under whatever
+   * text arrived, never as part of the answer.
+   */
+  error?: MessageError | null;
+}
+
+export interface MessageError {
+  /** The server's reason, when it is fit to show (null for raw exceptions). */
+  detail: string | null;
+  /** True when a provider died mid-answer: the text above it is real but incomplete. */
+  interrupted: boolean;
 }
 
 interface MessageBubbleProps {
@@ -55,6 +68,74 @@ interface MessageBubbleProps {
   onCancelEdit?: () => void;
   onSubmitEdit?: (message: Message, text: string) => void;
   onRetry?: (message: Message) => void;
+  /** Retry from the inline error notice of a failed reply. */
+  onRetryError?: (message: Message) => void;
+}
+
+/** Message actions are revealed on hover, which touch screens do not have. */
+const ACTION_ROW =
+  "flex items-center gap-0.5 opacity-0 transition-opacity duration-150 " +
+  "group-hover:opacity-100 focus-within:opacity-100 " +
+  "max-md:opacity-100 [@media(hover:none)]:opacity-100";
+
+function isSameDay(a: Date, b: Date) {
+  return (
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate()
+  );
+}
+
+/** "14:05" today; "12 Mar, 14:05" earlier this year; "12 Mar 2025, 14:05" before that. */
+function formatTimestamp(date: Date) {
+  const now = new Date();
+  const time = date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  if (isSameDay(date, now)) return time;
+  const day = date.toLocaleDateString([], {
+    day: "numeric",
+    month: "short",
+    ...(date.getFullYear() !== now.getFullYear() && { year: "numeric" }),
+  });
+  return `${day}, ${time}`;
+}
+
+function Timestamp({ date, className }: { date: Date | null; className?: string }) {
+  if (!date || Number.isNaN(date.getTime())) return null;
+  return (
+    <time
+      dateTime={date.toISOString()}
+      title={date.toLocaleString()}
+      className={cn("text-micro text-fg-subtle", className)}
+    >
+      {formatTimestamp(date)}
+    </time>
+  );
+}
+
+/** A failed reply: a notice under the partial answer, with a way to ask again. */
+function ReplyError({ error, onRetry }: { error: MessageError; onRetry?: () => void }) {
+  return (
+    <div
+      role="alert"
+      className="flex flex-col gap-2 rounded-2xl border border-danger/20 bg-danger-subtle px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between"
+    >
+      <div className="flex items-start gap-2">
+        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-danger" strokeWidth={1.75} aria-hidden />
+        <div className="min-w-0">
+          <p className="text-small font-medium text-fg">
+            {error.interrupted ? "This reply was cut short." : "Something went wrong while replying."}
+          </p>
+          {error.detail && <p className="mt-0.5 text-micro text-fg-muted">{error.detail}</p>}
+        </div>
+      </div>
+      {onRetry && (
+        <Button variant="secondary" size="sm" onClick={onRetry} className="self-start sm:self-auto">
+          <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} />
+          Retry
+        </Button>
+      )}
+    </div>
+  );
 }
 
 const LANGUAGE_LABELS: Record<string, string> = {
@@ -122,7 +203,7 @@ function CopyButton({
       aria-label={copied ? "Copied" : label}
       title={copied ? "Copied" : label}
       className={cn(
-        "inline-flex h-7 w-7 items-center justify-center rounded-full text-micro font-medium",
+        "tap-target inline-flex h-7 w-7 items-center justify-center rounded-full text-micro font-medium",
         "text-fg-subtle transition-colors duration-150 hover:bg-hover hover:text-fg",
         className
       )}
@@ -156,7 +237,7 @@ function ActionButton({
       aria-label={label}
       title={label}
       className={cn(
-        "inline-flex h-7 w-7 items-center justify-center rounded-full text-micro font-medium",
+        "tap-target inline-flex h-7 w-7 items-center justify-center rounded-full text-micro font-medium",
         "text-fg-subtle transition-colors duration-150 hover:bg-hover hover:text-fg",
         "disabled:pointer-events-none disabled:text-fg-faint"
       )}
@@ -222,7 +303,7 @@ function MessageEditor({
   }
 
   return (
-    <div className="glass-strong w-full rounded-3xl px-4 py-3 shadow-focus">
+    <div className="w-full rounded-3xl border border-accent-muted bg-raised px-4 py-3 shadow-focus">
       <textarea
         ref={textareaRef}
         value={value}
@@ -232,7 +313,8 @@ function MessageEditor({
         rows={1}
         aria-label="Edit your message"
         className={cn(
-          "w-full resize-none bg-transparent text-body text-fg outline-none",
+          // body-lg is 16px: iOS Safari zooms into any smaller field.
+          "w-full resize-none bg-transparent text-body-lg text-fg outline-none",
           "placeholder:text-fg-faint disabled:text-fg-muted"
         )}
       />
@@ -339,14 +421,10 @@ function MessageBubbleInner({
   onCancelEdit,
   onSubmitEdit,
   onRetry,
+  onRetryError,
 }: MessageBubbleProps) {
   const isUser = message.role === "user";
   const contentStr = String(message.content || "");
-
-  const time = message.timestamp.toLocaleTimeString([], {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
 
   if (isUser) {
     if (isEditing) {
@@ -369,13 +447,15 @@ function MessageBubbleInner({
         style={{ animationDelay: `${Math.min(index, 6) * 30}ms` }}
       >
         <div className="flex max-w-[88%] flex-col items-end sm:max-w-[75%]">
-          <div className="md md-on-user bg-brand rounded-3xl rounded-br-lg px-4.5 py-3 shadow-glow">
+          {/* The 1px border keeps the bubble's edge visible on dim or washed-out
+              screens, where the fill alone is only ~1.1:1 against the canvas. */}
+          <div className="md md-on-user rounded-2xl rounded-br-sm border border-line-subtle bg-bubble px-4.5 py-3">
             <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={markdownComponents}>
               {contentStr}
             </ReactMarkdown>
           </div>
-          <div className="mt-1 flex items-center gap-0.5 opacity-0 transition-opacity duration-150 group-hover:opacity-100 focus-within:opacity-100">
-            <time className="pr-1 text-micro text-fg-subtle">{time}</time>
+          <div className={cn("mt-1", ACTION_ROW)}>
+            <Timestamp date={message.timestamp} className="pr-1" />
             <CopyButton text={contentStr} label="Copy message" />
             {onStartEdit && (
               <ActionButton
@@ -392,6 +472,9 @@ function MessageBubbleInner({
   }
 
   const tools = message.tools ?? [];
+  // Once the answer text arrives, progress cards step aside; result cards
+  // (a finished weather reading) stay, so the reply keeps both.
+  const visibleTools = contentStr ? tools.filter(isResultCard) : tools;
 
   return (
     <div
@@ -399,14 +482,14 @@ function MessageBubbleInner({
       style={{ animationDelay: `${Math.min(index, 6) * 30}ms` }}
     >
       {/* rounded-lg follows the mark's own corner radius so the shadow does too */}
-      <Logo size={30} className="mt-0.5 hidden rounded-lg shadow-e2 sm:block" />
+      <Logo size={30} className="mt-0.5 hidden sm:block" />
 
       <div className="flex min-w-0 flex-1 flex-col gap-2.5">
-        {/* Tool cards are progress, not content: they show while the turn is
-            working and give way to the answer once its text arrives. A reset
-            (the model going back for another tool) empties the text, so they
-            come back for that round. */}
-        {tools.length > 0 && !contentStr && <ToolActivityList tools={tools} />}
+        {/* Progress cards show while the turn is working and give way to the
+            answer once its text arrives; result cards stay above it. A reset
+            (the model going back for another tool) empties the text, so the
+            progress cards come back for that round. */}
+        {visibleTools.length > 0 && <ToolActivityList tools={visibleTools} />}
 
         {/* Answer text sits directly on the page; only code and output
             blocks inside it get a card (see CodeBlock). */}
@@ -423,9 +506,16 @@ function MessageBubbleInner({
           </div>
         )}
 
+        {!isStreaming && message.error && (
+          <ReplyError
+            error={message.error}
+            onRetry={onRetryError ? () => onRetryError(message) : undefined}
+          />
+        )}
+
         {/* Action row — revealed on hover, and always present for keyboard users */}
         {!isStreaming && contentStr && (
-          <div className="-mt-1 flex items-center gap-0.5 pl-1 opacity-0 transition-opacity duration-150 group-hover:opacity-100 focus-within:opacity-100">
+          <div className={cn("-mt-1 pl-1", ACTION_ROW)}>
             <CopyButton text={contentStr} label="Copy response" />
             {onRetry && (
               <ActionButton
@@ -435,7 +525,7 @@ function MessageBubbleInner({
                 onClick={() => onRetry(message)}
               />
             )}
-            <time className="pl-1 text-micro text-fg-subtle">{time}</time>
+            <Timestamp date={message.timestamp} className="pl-1" />
             {message.answeredBy && (
               <span
                 className="text-micro text-fg-subtle"
@@ -460,6 +550,8 @@ const MessageBubble = memo(MessageBubbleInner, (prev, next) => {
   if (prev.isEditing !== next.isEditing) return false;
   if (prev.canBranch !== next.canBranch) return false;
   if (prev.message.answeredBy !== next.message.answeredBy) return false;
+  if (prev.message.error !== next.message.error) return false;
+  if (prev.message.timestamp !== next.message.timestamp) return false;
   // Tool cards update while the answer has no text yet, i.e. before the
   // bubble counts as streaming, so they need their own check.
   if (prev.message.tools !== next.message.tools) return false;
