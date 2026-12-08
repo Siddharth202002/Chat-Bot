@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Button, { IconButton } from "../ui/Button";
-import Logo from "../ui/Logo";
+import Logo, { Wordmark } from "../ui/Logo";
 import { ICON_TILE } from "../tools/toolMeta";
 import { Badge, EmptyState, Skeleton } from "../ui/Primitives";
 import ProfileMenu from "./ProfileMenu";
@@ -264,8 +264,9 @@ export default function Sidebar({
       {/* Brand + collapse */}
       <div className="flex h-16 shrink-0 items-center gap-2.5 px-5 pt-1">
         <Logo size={32} />
-        <p className="min-w-0 flex-1 truncate text-h2 font-bold tracking-tight text-fg">
-          Zeno AI
+        <p className="min-w-0 flex-1 text-fg">
+          <Wordmark height={19} />
+          <span className="sr-only">Zeno AI</span>
         </p>
         <IconButton label="Close sidebar (Ctrl+B)" size="sm" onClick={onClose}>
           <PanelLeft className="hidden h-4.5 w-4.5 md:block" strokeWidth={1.9} />

@@ -6,10 +6,18 @@ import { AlertCircle, Check } from "lucide-react";
 import { ICON_TILE, toolErrorMessage, toolMeta } from "./toolMeta";
 import WeatherCard, { hasWeatherReading } from "./WeatherCard";
 
+/**
+ * A finished call whose card is content, not progress: it stays beside the
+ * answer text instead of giving way to it.
+ */
+export function isResultCard(tool: ToolActivity): boolean {
+  return tool.name === "get_weather" && tool.status === "done" && hasWeatherReading(tool.data);
+}
+
 /** One tool call: a compact status card while running, a result when done. */
 function ToolCard({ tool }: { tool: ToolActivity }) {
   // A finished weather call has real numbers worth showing properly.
-  if (tool.name === "get_weather" && tool.status === "done" && hasWeatherReading(tool.data)) {
+  if (isResultCard(tool) && tool.data) {
     return <WeatherCard data={tool.data} />;
   }
 

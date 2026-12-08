@@ -16,7 +16,7 @@ import {
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
-import ToolActivityList from "../tools/ToolCard";
+import ToolActivityList, { isResultCard } from "../tools/ToolCard";
 import Button from "../ui/Button";
 import Logo from "../ui/Logo";
 
@@ -472,6 +472,9 @@ function MessageBubbleInner({
   }
 
   const tools = message.tools ?? [];
+  // Once the answer text arrives, progress cards step aside; result cards
+  // (a finished weather reading) stay, so the reply keeps both.
+  const visibleTools = contentStr ? tools.filter(isResultCard) : tools;
 
   return (
     <div
@@ -482,11 +485,11 @@ function MessageBubbleInner({
       <Logo size={30} className="mt-0.5 hidden sm:block" />
 
       <div className="flex min-w-0 flex-1 flex-col gap-2.5">
-        {/* Tool cards are progress, not content: they show while the turn is
-            working and give way to the answer once its text arrives. A reset
-            (the model going back for another tool) empties the text, so they
-            come back for that round. */}
-        {tools.length > 0 && !contentStr && <ToolActivityList tools={tools} />}
+        {/* Progress cards show while the turn is working and give way to the
+            answer once its text arrives; result cards stay above it. A reset
+            (the model going back for another tool) empties the text, so the
+            progress cards come back for that round. */}
+        {visibleTools.length > 0 && <ToolActivityList tools={visibleTools} />}
 
         {/* Answer text sits directly on the page; only code and output
             blocks inside it get a card (see CodeBlock). */}
