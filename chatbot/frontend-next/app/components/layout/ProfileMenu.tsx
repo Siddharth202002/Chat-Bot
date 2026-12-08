@@ -2,7 +2,7 @@
 
 import type { Theme } from "@/app/lib/theme";
 import { cn } from "@/app/lib/utils";
-import { ChevronsUpDown, LogOut, Moon, Sun } from "lucide-react";
+import { ChevronsUpDown, LogOut, Monitor, Moon, Sun } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 
@@ -19,7 +19,7 @@ function Avatar({ email, size = 36 }: { email: string; size?: number }) {
   const initial = email.trim().charAt(0).toUpperCase() || "?";
   return (
     <span
-      className="bg-brand flex shrink-0 items-center justify-center rounded-full font-semibold text-white shadow-glow"
+      className="flex shrink-0 items-center justify-center rounded-full bg-active font-semibold text-fg-muted"
       style={{ width: size, height: size, fontSize: size * 0.4 }}
       aria-hidden
     >
@@ -78,7 +78,7 @@ export default function ProfileMenu({
       ref={menuRef}
       style={variant === "compact" ? (floating ?? undefined) : undefined}
       className={cn(
-        "animate-pop-in glass-strong z-[80] w-64 rounded-2xl p-1.5 shadow-e3",
+        "animate-pop-in z-80 w-64 rounded-2xl border border-line bg-overlay p-1.5 shadow-e3",
         variant === "full" && "absolute bottom-full left-0 mb-2"
       )}
     >
@@ -97,10 +97,11 @@ export default function ProfileMenu({
       <div
         role="radiogroup"
         aria-label="Theme"
-        className="mx-1 mb-1.5 grid grid-cols-2 gap-1 rounded-xl bg-active p-1"
+        className="mx-1 mb-1.5 grid grid-cols-3 gap-1 rounded-xl bg-active p-1"
       >
         {(
           [
+            { value: "system", label: "System", icon: Monitor },
             { value: "light", label: "Light", icon: Sun },
             { value: "dark", label: "Dark", icon: Moon },
           ] as const
@@ -112,7 +113,7 @@ export default function ProfileMenu({
             aria-checked={theme === value}
             onClick={() => onThemeChange(value)}
             className={cn(
-              "flex h-8 items-center justify-center gap-1.5 rounded-lg text-small font-medium",
+              "tap-target flex h-8 items-center justify-center gap-1.5 rounded-lg text-small font-medium",
               "transition-[background-color,color,box-shadow] duration-150",
               theme === value
                 ? "bg-raised text-fg shadow-e1"
@@ -135,7 +136,7 @@ export default function ProfileMenu({
           onLogout();
         }}
         className={cn(
-          "flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-small text-fg-muted",
+          "tap-target flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-small text-fg-muted",
           "transition-colors duration-150 hover:bg-danger-subtle hover:text-danger"
         )}
       >
@@ -154,7 +155,7 @@ export default function ProfileMenu({
           aria-haspopup="menu"
           aria-expanded={open}
           className={cn(
-            "surface-card flex w-full items-center gap-2.5 rounded-2xl p-2 pr-2.5 text-left shadow-e1",
+            "flex w-full items-center gap-2.5 rounded-2xl border border-line-subtle bg-raised p-2 pr-2.5 text-left shadow-e1",
             "transition-shadow duration-150 ease-standard hover:shadow-e2",
             open && "shadow-e2"
           )}
@@ -184,8 +185,8 @@ export default function ProfileMenu({
 
       {open &&
         (variant === "compact"
-          ? // The rail sits inside the glass frame, whose backdrop-filter and
-            // overflow clip anything fixed-positioned beneath it.
+          ? // The rail is inside the sidebar, whose overflow-hidden would clip
+            // a menu that opens out past its edge.
             createPortal(menu, document.body)
           : menu)}
     </div>

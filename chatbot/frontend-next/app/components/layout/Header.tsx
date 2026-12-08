@@ -30,7 +30,7 @@ export default function Header({
         <IconButton
           label="Open sidebar"
           onClick={onToggleSidebar}
-          className="glass-panel shadow-e1 md:hidden"
+          className="border border-line-subtle bg-raised shadow-e1 md:hidden"
         >
           <Menu className="h-4.5 w-4.5" strokeWidth={1.9} />
         </IconButton>
@@ -44,7 +44,7 @@ export default function Header({
 
       {/* Phones lose the always-visible sidebar, so New chat surfaces here. */}
       <div className="flex shrink-0 items-center md:hidden">
-        <IconButton label="New chat" onClick={onNewChat} className="glass-panel shadow-e1">
+        <IconButton label="New chat" onClick={onNewChat} className="border border-line-subtle bg-raised shadow-e1">
           <SquarePen className="h-4 w-4" strokeWidth={1.9} />
         </IconButton>
       </div>

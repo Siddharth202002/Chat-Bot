@@ -4,10 +4,9 @@ import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "reac
 import ChatArea from "./components/chat/ChatArea";
 import Composer from "./components/chat/Composer";
 import LocationStatus from "./components/chat/LocationStatus";
-import { type Message } from "./components/chat/MessageBubble";
+import { type Message, type MessageError } from "./components/chat/MessageBubble";
 import { type ModelOption } from "./components/chat/ModelPicker";
 import SuggestionGrid from "./components/chat/SuggestionGrid";
-import AnimatedWaveBackground from "./components/layout/AnimatedWaveBackground";
 import Header from "./components/layout/Header";
 import Sidebar, { type ChatSummary, type RagState } from "./components/layout/Sidebar";
 import Button from "./components/ui/Button";
@@ -57,7 +56,9 @@ function generateId() {
  * both what the server forks around and where the on-screen list is cut.
  */
 type TurnRequest =
-  | { kind: "send"; text: string }
+  // `base` replaces the on-screen list the new turn is appended to; a retry of
+  // a failed send passes the list without the turn that failed.
+  | { kind: "send"; text: string; base?: Message[] }
   | { kind: "edit"; target: Message; text: string }
   | { kind: "retry"; target: Message };
 
@@ -112,6 +113,25 @@ function extractContent(content: unknown): string {
   return "";
 }
 
+/** Parses the server's ISO timestamp; null when absent (history saved before it was recorded). */
+function parseTimestamp(value: unknown): Date | null {
+  if (typeof value !== "string" || !value) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+/**
+ * The SSE error frame as a notice. An interruption speaks for itself; any
+ * other reason is shown only when the server wrote it for people, not when it
+ * is a raw exception ("Error: ...").
+ */
+function streamErrorFrom(parsed: { error: unknown; interrupted?: unknown }): MessageError {
+  const interrupted = Boolean(parsed.interrupted);
+  const text = String(parsed.error ?? "").trim();
+  const detail = interrupted || !text || text.startsWith("Error:") ? null : text;
+  return { detail, interrupted };
+}
+
 function titleFor(messages: Message[]): string {
   const first = messages[0]?.content;
   if (typeof first !== "string" || !first) return "New Chat";
@@ -160,9 +180,6 @@ export default function Home() {
   const accumulatedRef = useRef("");
   // RAF scheduling ref
   const rafRef = useRef<number | null>(null);
-  /** Set when the SSE stream reports an error mid-flight. */
-  const streamErrorRef = useRef<string | null>(null);
-  const interruptedRef = useRef(false);
   // The message list as of this render. Edit and Retry need to read it and to
   // snapshot it for rollback; depending on `messages` instead would rebuild
   // the turn runner (and every memoised bubble's callbacks) on every token.
@@ -262,7 +279,7 @@ export default function Home() {
       toast("success", authMode === "login" ? "Signed in" : "Account created");
     } catch (err) {
       console.error("Authentication failed:", err);
-      toast("error", "Authentication failed. Check API connectivity.");
+      toast("error", "Couldn't reach Zeno AI. Check your connection and try again.");
     } finally {
       setAuthLoading(false);
     }
@@ -470,9 +487,9 @@ export default function Home() {
         setRag({
           ...IDLE_RAG,
           status: "error",
-          message: "Could not upload PDF. Check API connectivity.",
+          message: "Couldn't upload the PDF. Check your connection and try again.",
         });
-        toast("error", "Could not upload PDF. Check API connectivity.");
+        toast("error", "Couldn't upload the PDF. Check your connection and try again.");
       }
     },
     [resetChatState, threadId, toast]
@@ -507,10 +524,9 @@ export default function Home() {
     setIsStreaming(false);
   }, []);
 
-  const handleStopGenerating = useCallback(() => {
-    stopGenerating();
-    toast("info", "Generation stopped");
-  }, [stopGenerating, toast]);
+  // Stopping is its own feedback (the stop button turns back into send), so
+  // there is no toast for it.
+  const handleStopGenerating = stopGenerating;
 
   /* ── Running a turn: send, edit, retry ────────────────────────── */
 
@@ -540,7 +556,7 @@ export default function Home() {
       if (req.kind === "send") {
         promptText = req.text.trim();
         if (!promptText) return;
-        priorMessages = snapshot;
+        priorMessages = req.base ?? snapshot;
       } else {
         if (!req.target.serverId) {
           toast("error", "That message can't be edited yet. Try again in a moment.");
@@ -583,6 +599,8 @@ export default function Home() {
       // reliable "nothing was written".
       let committedIds: { user?: string | null; assistant?: string | null } | null = null;
       let answeredBy: string | null = null;
+      // Set when the SSE stream reports an error mid-flight.
+      let streamError: MessageError | null = null;
 
       try {
         // Own-location questions ("what's the weather?", "anything near me?")
@@ -623,9 +641,6 @@ export default function Home() {
           );
         }
         if (!res.body) throw new Error("No response body");
-
-        streamErrorRef.current = null;
-        interruptedRef.current = false;
 
         // Add empty assistant message placeholder
         setMessages((prev) => [
@@ -726,17 +741,10 @@ export default function Home() {
                 if (!isStreaming) setIsStreaming(true);
                 scheduleUpdate();
               } else if (parsed.error) {
-                streamErrorRef.current = String(parsed.error);
-                if (parsed.interrupted) {
-                  // A provider died part-way through. What already arrived is
-                  // genuine model output, so it stays as-is and the user is
-                  // offered a retry instead of a fabricated tail.
-                  interruptedRef.current = true;
-                } else {
-                  // Keep the text in the transcript for context, but flag it so
-                  // it isn't mistaken for part of the answer.
-                  accumulatedRef.current += "\n\n" + parsed.error;
-                }
+                // Whatever text already arrived is genuine model output, so it
+                // stays as-is. The error is kept beside it, not inside it, and
+                // rendered as a notice with a retry under the partial answer.
+                streamError = streamErrorFrom(parsed);
                 scheduleUpdate();
               }
             } catch {
@@ -789,6 +797,7 @@ export default function Home() {
             updated[lastIdx] = {
               ...updated[lastIdx],
               content: finalContent,
+              error: streamError,
             };
           }
           if (!committedIds) return updated;
@@ -813,12 +822,6 @@ export default function Home() {
             return m;
           });
         });
-
-        if (interruptedRef.current && !isBranch) {
-          // Half an answer is on screen and it is not going to finish, so give
-          // the user the one-click retry rather than leaving them to retype.
-          setFailedMessage(promptText);
-        }
       } catch (err) {
         if ((err as Error).name === "AbortError") {
           // Stream was cancelled by user — keep what we have.
@@ -842,28 +845,16 @@ export default function Home() {
           return;
         }
         // Drop the empty placeholder and surface a retryable error card instead
-        // of a fake assistant turn that reads like model output.
+        // of a fake assistant turn that reads like model output. The card is
+        // the whole of the feedback: no toast on top of it.
         setMessages((prev) =>
           prev.filter((m) => !(m.id === assistantId && !m.content))
         );
         setFailedMessage(promptText);
-        toast("error", "Message failed to send. Check your connection.");
       } finally {
         abortControllerRef.current = null;
         setIsLoading(false);
         setIsStreaming(false);
-        if (streamErrorRef.current) {
-          if (!isBranch) {
-            toast(
-              "error",
-              interruptedRef.current
-                ? "The reply was cut short. Tap retry to ask again."
-                : "The assistant hit an error while replying."
-            );
-          }
-          streamErrorRef.current = null;
-          interruptedRef.current = false;
-        }
       }
     },
     [ensureLocation, isLoading, isStreaming, rag.status, resetChatState, threadId, toast]
@@ -880,13 +871,14 @@ export default function Home() {
     if (!failedMessage) return;
     const text = failedMessage;
     setFailedMessage(null);
-    // Drop the user turn that failed; sendMessage re-adds it.
-    setMessages((prev) => {
-      const last = prev[prev.length - 1];
-      return last?.role === "user" && last.content === text ? prev.slice(0, -1) : prev;
-    });
-    sendMessage(text);
-  }, [failedMessage, sendMessage]);
+    // Drop the user turn that failed; the new send re-adds it. Passed as the
+    // base list, because runTurn reads the list before a state update lands.
+    const list = messagesRef.current;
+    const last = list[list.length - 1];
+    const base =
+      last?.role === "user" && last.content.trim() === text ? list.slice(0, -1) : list;
+    void runTurn({ kind: "send", text, base });
+  }, [failedMessage, runTurn]);
 
   /* ── Edit / regenerate ────────────────────────────────────────── */
 
@@ -930,6 +922,37 @@ export default function Home() {
       void runTurn({ kind: "retry", target });
     },
     [runTurn, toast]
+  );
+
+  /**
+   * Retry from the notice under a reply that failed part-way.
+   *
+   * A failed turn is never committed, so there is nothing on the server to
+   * branch from: the failed user turn and its partial answer leave the screen
+   * and the question is sent again. Should a turn ever be committed with an
+   * error, it has ids and is simply regenerated.
+   */
+  const retryErrored = useCallback(
+    (message: Message) => {
+      if (message.serverId) {
+        regenerate(message);
+        return;
+      }
+      const list = messagesRef.current;
+      const index = list.findIndex((m) => m.id === message.id);
+      if (index < 0) return;
+      const userIndex = list
+        .slice(0, index)
+        .map((m) => m.role)
+        .lastIndexOf("user");
+      if (userIndex < 0) return;
+      void runTurn({
+        kind: "send",
+        text: list[userIndex].content,
+        base: list.slice(0, userIndex),
+      });
+    },
+    [regenerate, runTurn]
   );
 
   /* ── Thread management ────────────────────────────────────────── */
@@ -985,14 +1008,19 @@ export default function Home() {
 
         if (data.history) {
           const loadedMessages: Message[] = data.history.map(
-            (msg: { id?: string; role: "user" | "assistant"; content: string }) => ({
+            (msg: {
+              id?: string;
+              role: "user" | "assistant";
+              content: string;
+              created_at?: string | null;
+            }) => ({
               id: generateId(),
               // What Edit and Retry address the turn by. A reloaded
               // conversation is the case where it always exists.
               serverId: msg.id ?? null,
               role: msg.role,
               content: extractContent(msg.content),
-              timestamp: new Date(),
+              timestamp: parseTimestamp(msg.created_at),
             })
           );
           setMessages(loadedMessages);
@@ -1115,8 +1143,8 @@ export default function Home() {
 
   if (isCheckingAuth) {
     return (
-      <div className="app-backdrop flex h-dvh w-full flex-col items-center justify-center gap-4">
-        <Logo size={52} className="rounded-2xl shadow-e2" />
+      <div className="flex bg-canvas h-dvh w-full flex-col items-center justify-center gap-4">
+        <Logo size={52} />
         <p className="text-small font-medium text-fg-muted">Checking session…</p>
       </div>
     );
@@ -1124,20 +1152,20 @@ export default function Home() {
 
   if (!currentUser) {
     const inputClass =
-      "h-11 w-full rounded-2xl border border-line bg-raised/80 px-4 text-small text-fg outline-none " +
+      "h-11 w-full rounded-2xl border border-line bg-raised px-4 text-small text-fg outline-none " +
       "transition-[border-color,box-shadow] duration-150 placeholder:text-fg-subtle " +
       "focus:border-accent-muted focus:shadow-focus";
     return (
-      <main className="app-backdrop flex min-h-dvh w-full items-center justify-center overflow-y-auto px-4 py-10">
+      <main className="flex bg-canvas min-h-dvh w-full items-center justify-center overflow-y-auto px-4 py-10">
         <form
-          className="animate-dialog-in glass-frame relative w-full max-w-sm rounded-[2rem] p-7 shadow-e3 sm:p-8"
+          className="animate-dialog-in relative w-full max-w-sm rounded-4xl border border-line-subtle bg-raised p-7 shadow-e2 sm:p-8"
           onSubmit={(event) => {
             event.preventDefault();
             submitAuth();
           }}
         >
           <div className="mb-7 flex flex-col items-center text-center">
-            <Logo size={56} className="mb-5 rounded-2xl shadow-e2" />
+            <Logo size={56} className="mb-5" />
             <h1 className="text-h1 text-fg">
               {authMode === "login" ? "Welcome back" : "Create your account"}
             </h1>
@@ -1177,7 +1205,7 @@ export default function Home() {
 
           <Button type="submit" variant="primary" block disabled={authLoading} className="h-11">
             {authLoading
-              ? "Please wait..."
+              ? "Please wait…"
               : authMode === "login"
                 ? "Sign in"
                 : "Create account"}
@@ -1201,10 +1229,7 @@ export default function Home() {
   }
 
   return (
-    <div className="app-backdrop flex h-dvh w-full">
-      {/* Decorative only: fixed behind everything, never takes pointer input. */}
-      <AnimatedWaveBackground />
-
+    <div className="flex bg-canvas h-dvh w-full">
       <input
         ref={pdfInputRef}
         type="file"
@@ -1213,9 +1238,6 @@ export default function Home() {
         onChange={handlePdfInputChange}
       />
 
-      {/* The app fills the whole viewport with no tint of its own: the glass
-          surfaces (sidebar, composer, controls) need the colourful backdrop
-          behind them to show through. */}
       <div className="relative flex h-full w-full overflow-hidden">
         <Sidebar
           chatHistory={chatHistory}
@@ -1259,6 +1281,7 @@ export default function Home() {
             onCancelEdit={cancelEdit}
             onSubmitEdit={submitEdit}
             onRegenerate={regenerate}
+            onRetryError={retryErrored}
           />
 
           {!locationDismissed && (
@@ -1300,8 +1323,8 @@ export default function Home() {
         </main>
       </div>
 
-      {/* Outside the frame: its backdrop-filter would otherwise trap the
-          dialogs' fixed positioning inside it. */}
+      {/* Outside the frame, so the dialogs' fixed positioning is relative to
+          the viewport. */}
       <ConfirmDialog
         open={pendingDelete !== null}
         title="Delete chat?"

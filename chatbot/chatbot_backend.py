@@ -592,6 +592,18 @@ def _utc_now() -> str:
     return datetime.utcnow().isoformat() + "Z"
 
 
+def _stamp_created_at(message: BaseMessage) -> BaseMessage:
+    """
+    Record when a message was written, for the timestamps the client shows.
+
+    Kept in ``response_metadata`` rather than ``additional_kwargs``: provider
+    converters never send response metadata back to the model, so the stamp
+    cannot leak into a request. An existing stamp is left alone.
+    """
+    message.response_metadata.setdefault("created_at", _utc_now())
+    return message
+
+
 def _sanitize_storage_part(value: str) -> str:
     safe = re.sub(r"[^A-Za-z0-9._-]", "_", value).strip("._")
     return safe or "unknown"
@@ -2577,7 +2589,7 @@ async def chat(state: Chat_State) -> dict[str, list[BaseMessage]]:
         state["messages"], state.get("context_summary")
     )
     response = await _ainvoke_with_fallback(_messages_for_model(conversation, summary))
-    return {"messages": [response]}
+    return {"messages": [_stamp_created_at(response)]}
 
 
 async def _invoke_tool(tool_obj: Any, tool_args: dict[str, Any]) -> Any:
@@ -2746,7 +2758,9 @@ async def get_response(
         async with _turn_context(user_id, thread_id, user_input, model):
             state = await compiled_app.aget_state(config)
             values = getattr(state, "values", None) or {}
-            turn: list[BaseMessage] = [HumanMessage(content=user_input, id=str(uuid4()))]
+            turn: list[BaseMessage] = [
+                _stamp_created_at(HumanMessage(content=user_input, id=str(uuid4())))
+            ]
             plan = await _plan_context(
                 thread_id,
                 list(values.get("messages", [])),
@@ -2929,7 +2943,7 @@ async def _get_response_stream_for_config(
     # An explicit id, rather than the one add_messages would assign: this is
     # the handle the client needs back to be able to edit the turn later.
     delta_messages: list[BaseMessage] = [
-        HumanMessage(content=user_input, id=str(uuid4()))
+        _stamp_created_at(HumanMessage(content=user_input, id=str(uuid4())))
     ]
     # Compression finishes here, before the first token is yielded, so the
     # user never sees output from a context that is still being rewritten --
@@ -3174,6 +3188,9 @@ async def _get_response_stream_for_config(
             # name in an edit or a retry.
             if message.id is None:
                 message.id = str(uuid4())
+            # The answer is stamped as it is committed; the user message
+            # already carries the time it was sent.
+            _stamp_created_at(message)
 
         update: list[BaseMessage] = list(delta_messages)
         values: dict[str, Any] = {"messages": update}
@@ -3473,10 +3490,12 @@ async def regenerate_stream(
                 yield token
 
 
-async def get_chat_history(thread_id: str, user_id: str) -> list[dict[str, str]]:
+async def get_chat_history(thread_id: str, user_id: str) -> list[dict[str, str | None]]:
     """
     Retrieve the chat history for a given thread ID from the checkpointer.
-    Returns a list of dictionaries with 'id', 'role' and 'content'.
+    Returns a list of dictionaries with 'id', 'role', 'content' and
+    'created_at' (an ISO-8601 UTC string, or None for messages written before
+    timestamps were recorded).
 
     The id is the checkpointed message's own id, which is what Edit and Retry
     address a turn by -- an index into this list would not survive the list
@@ -3492,7 +3511,7 @@ async def get_chat_history(thread_id: str, user_id: str) -> list[dict[str, str]]
             return []
 
         messages = state.values["messages"]
-        history: list[dict[str, str]] = []
+        history: list[dict[str, str | None]] = []
 
         for msg in messages:
             if isinstance(msg, HumanMessage):
@@ -3501,6 +3520,7 @@ async def get_chat_history(thread_id: str, user_id: str) -> list[dict[str, str]]
                         "id": str(msg.id or ""),
                         "role": "user",
                         "content": _message_text(msg.content),
+                        "created_at": msg.response_metadata.get("created_at"),
                     }
                 )
             elif isinstance(msg, AIMessage):
@@ -3514,6 +3534,7 @@ async def get_chat_history(thread_id: str, user_id: str) -> list[dict[str, str]]
                             "id": str(msg.id or ""),
                             "role": "assistant",
                             "content": _message_text(msg.content),
+                            "created_at": msg.response_metadata.get("created_at"),
                         }
                     )
             elif isinstance(msg, SystemMessage):

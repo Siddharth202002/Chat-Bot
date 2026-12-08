@@ -32,6 +32,7 @@ interface ComposerProps {
 }
 
 const MAX_TEXTAREA_HEIGHT = 168;
+const PLACEHOLDER = "Ask anything…";
 
 function MenuItem({
   icon: Icon,
@@ -48,7 +49,7 @@ function MenuItem({
       role="menuitem"
       onClick={onClick}
       className={cn(
-        "flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left",
+        "tap-target flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left",
         "text-small text-fg-muted",
         "transition-colors duration-150 ease-standard",
         "hover:bg-hover hover:text-fg"
@@ -156,18 +157,16 @@ export default function Composer({
     if (file) onDropPdf(file);
   }
 
-  const placeholder = isLoading
-    ? "Type your next message…"
-    : variant === "welcome"
-      ? "Ask me anything…"
-      : "Ask anything…";
-
   return (
-    <div className="relative z-10 w-full shrink-0">
+    // Same structure as the message feed in ChatArea: horizontal padding on
+    // the outside, max-w-3xl on the inside, so the input box is exactly as
+    // wide as the message column. Both variants share the width, so nothing
+    // jumps on the first send.
+    <div className="relative z-10 w-full shrink-0 px-3 sm:px-6 lg:px-10">
       <div
         className={cn(
-          "mx-auto w-full px-3 sm:px-6 lg:px-10",
-          variant === "welcome" ? "max-w-2xl pb-3 pt-1" : "max-w-3xl pb-3 pt-2 sm:pb-4"
+          "mx-auto w-full max-w-3xl",
+          variant === "welcome" ? "pb-3 pt-1" : "pb-3 pt-2 sm:pb-4"
         )}
       >
         <div
@@ -179,7 +178,7 @@ export default function Composer({
         >
           {/* Drag-and-drop overlay */}
           {isDragging && (
-            <div className="animate-fade-in pointer-events-none absolute inset-0 z-20 flex items-center justify-center rounded-[1.75rem] border-2 border-dashed border-accent bg-raised/90">
+            <div className="animate-fade-in pointer-events-none absolute inset-0 z-20 flex items-center justify-center rounded-3xl border-2 border-dashed border-accent bg-raised/90">
               <span className="flex items-center gap-2 text-small font-semibold text-accent-fg">
                 <FileText className="h-4 w-4" strokeWidth={2} aria-hidden />
                 Drop a PDF to index it
@@ -190,7 +189,7 @@ export default function Composer({
           {/* Input surface */}
           <div
             className={cn(
-              "glass-strong flex items-end gap-2 rounded-[1.75rem] p-2 shadow-e2",
+              "flex items-end gap-2 rounded-3xl border border-line bg-raised p-2 shadow-e1",
               "transition-[box-shadow,border-color] duration-200 ease-standard",
               "focus-within:border-accent-muted focus-within:shadow-focus",
               variant === "welcome" && "sm:p-2.5"
@@ -206,12 +205,12 @@ export default function Composer({
                 aria-haspopup="menu"
                 aria-expanded={menuOpen}
                 className={cn(
-                  "flex h-10 w-10 items-center justify-center rounded-full",
-                  "bg-raised text-fg-muted shadow-e1 ring-1 ring-line-subtle",
-                  "transition-[color,box-shadow,transform] duration-150 ease-standard",
-                  "hover:text-accent-fg hover:shadow-e2 active:scale-95",
+                  "tap-target flex h-10 w-10 items-center justify-center rounded-full",
+                  "text-fg-muted",
+                  "transition-[color,background-color,transform] duration-150 ease-standard",
+                  "hover:bg-hover hover:text-fg active:scale-95",
                   "disabled:cursor-not-allowed disabled:opacity-50",
-                  menuOpen && "text-accent-fg shadow-e2"
+                  menuOpen && "bg-active text-fg"
                 )}
               >
                 {isUploadingPdf ? (
@@ -232,7 +231,7 @@ export default function Composer({
                   role="menu"
                   aria-label="Attach"
                   className={cn(
-                    "animate-pop-in glass-strong absolute bottom-full left-0 z-30 mb-3 w-64",
+                    "animate-pop-in absolute bottom-full left-0 z-30 mb-3 w-64 border border-line bg-overlay",
                     "overflow-hidden rounded-2xl p-1.5 shadow-e3"
                   )}
                 >
@@ -268,11 +267,12 @@ export default function Composer({
               value={input}
               onChange={(e: ChangeEvent<HTMLTextAreaElement>) => onInputChange(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder={placeholder}
+              placeholder={PLACEHOLDER}
               rows={1}
               aria-label="Message"
               className={cn(
                 "flex-1 resize-none self-center bg-transparent px-1 py-2",
+                // body-lg is 16px: iOS Safari zooms into any smaller field.
                 "text-body-lg text-fg placeholder:text-fg-subtle",
                 "outline-none focus-visible:outline-none"
               )}
@@ -292,10 +292,10 @@ export default function Composer({
               aria-label={isLoading ? "Stop generating" : "Send message"}
               title={isLoading ? "Stop generating" : "Send message (Enter)"}
               className={cn(
-                "relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full",
-                "transition-[filter,box-shadow,transform,background-color] duration-150 ease-standard",
+                "tap-target relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full",
+                "transition-[transform,background-color] duration-150 ease-standard",
                 isLoading || canSend
-                  ? "bg-brand text-white shadow-glow hover:brightness-110 active:scale-95"
+                  ? "bg-accent text-on-accent hover:bg-accent-hi active:scale-95"
                   : "cursor-not-allowed bg-active text-fg-faint"
               )}
             >

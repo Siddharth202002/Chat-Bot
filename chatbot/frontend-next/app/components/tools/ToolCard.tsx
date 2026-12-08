@@ -3,7 +3,7 @@
 import type { ToolActivity } from "@/app/lib/tools";
 import { cn } from "@/app/lib/utils";
 import { AlertCircle, Check } from "lucide-react";
-import { TONE_CLASSES, toolErrorMessage, toolMeta } from "./toolMeta";
+import { ICON_TILE, toolErrorMessage, toolMeta } from "./toolMeta";
 import WeatherCard, { hasWeatherReading } from "./WeatherCard";
 
 /** One tool call: a compact status card while running, a result when done. */
@@ -23,7 +23,7 @@ function ToolCard({ tool }: { tool: ToolActivity }) {
   return (
     <div
       className={cn(
-        "animate-pop-in surface-card relative flex w-full max-w-md items-center gap-3 overflow-hidden",
+        "animate-pop-in relative flex w-full max-w-md items-center gap-3 overflow-hidden border border-line-subtle bg-raised",
         "rounded-2xl py-2.5 pl-2.5 pr-3.5 shadow-e1"
       )}
       role="status"
@@ -32,7 +32,7 @@ function ToolCard({ tool }: { tool: ToolActivity }) {
       <span
         className={cn(
           "flex h-9 w-9 shrink-0 items-center justify-center rounded-xl",
-          TONE_CLASSES[meta.tone]
+          ICON_TILE
         )}
         aria-hidden
       >
@@ -46,7 +46,7 @@ function ToolCard({ tool }: { tool: ToolActivity }) {
         <p
           className={cn(
             "truncate text-micro",
-            isRunning ? "shimmer-text" : isError ? "text-danger" : "text-fg-subtle"
+            isRunning ? "working-text" : isError ? "text-danger" : "text-fg-subtle"
           )}
           title={subject ?? undefined}
         >

@@ -1,36 +1,66 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Zeno AI — web frontend
 
-## Getting Started
+The chat interface for Zeno AI: a Next.js app that talks to the FastAPI backend in
+`chatbot/api_server.py` and streams answers token by token over Server-Sent Events.
 
-First, run the development server:
+## Features
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+- Streaming answers with live markdown (GFM tables, task lists, syntax-highlighted code with copy)
+- Edit a sent message or regenerate a reply; the conversation branches from that point
+- Tool activity cards (web and news search, weather, stocks, location) while the assistant works
+- PDF upload (button or drag-and-drop) and questions grounded in the document
+- Chat history with search, delete and delete-all
+- Model picker when the backend offers more than one model
+- Light and dark themes, a collapsible sidebar, and a mobile drawer layout
+- Keyboard shortcuts: `Ctrl/Cmd+K` focuses the composer, `Ctrl/Cmd+B` toggles the sidebar
+
+## Stack
+
+Next.js 16 (App Router) · React 19 · TypeScript · Tailwind CSS v4 · lucide-react ·
+react-markdown + remark-gfm · react-syntax-highlighter (Prism) · Plus Jakarta Sans via `next/font`
+
+## Running locally
+
+1. Start the backend (from `chatbot/`, with its Python dependencies installed and
+   `.env` filled in from the repository's `.env.example`):
+
+   ```bash
+   python api_server.py   # serves http://localhost:8000
+   ```
+
+2. Start the frontend (from this folder):
+
+   ```bash
+   npm install
+   npm run dev            # http://localhost:3000
+   ```
+
+The frontend calls `http://localhost:8000` by default. To point it elsewhere, set
+`NEXT_PUBLIC_API_URL` (for example in `.env.local`). The backend only accepts browser
+requests from the origins in `CORS_ALLOW_ORIGINS` (default `http://localhost:3000`).
+
+Scripts: `npm run dev`, `npm run build`, `npm run start`.
+
+## Project layout
+
+```
+app/
+  layout.tsx          Root layout: font, theme bootstrap (no flash of the wrong theme), toasts
+  page.tsx            Auth screen, app state, SSE streaming, history, edit/retry branching
+  globals.css         Design tokens (light + dark), glass utilities, markdown and animations
+  components/
+    chat/             ChatArea, MessageBubble, Composer, WelcomeHero, SuggestionGrid,
+                      TypingIndicator, ModelPicker, LocationStatus
+    layout/           Header, Sidebar, ProfileMenu, AnimatedWaveBackground
+    tools/            Tool activity and weather cards
+    ui/               Button, ConfirmDialog, Toast, Logo, Skeleton/Badge/EmptyState
+  lib/                Streaming-markdown repair, theme, media query, focus trap, tool parsing
+  hooks/              useUserLocation
+public/brand/         Logo mark (also used as the favicon)
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Design tokens
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+All colours, radii, shadows and type sizes are defined once in `app/globals.css`
+(`@theme` for light, `:root[data-theme="dark"]` for dark). Components use the semantic
+names (`bg-raised`, `text-fg-muted`, `shadow-e2`, …) so both themes stay in step.

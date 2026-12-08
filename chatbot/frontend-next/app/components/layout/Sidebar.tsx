@@ -17,6 +17,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import Button, { IconButton } from "../ui/Button";
 import Logo from "../ui/Logo";
+import { ICON_TILE } from "../tools/toolMeta";
 import { Badge, EmptyState, Skeleton } from "../ui/Primitives";
 import ProfileMenu from "./ProfileMenu";
 
@@ -100,11 +101,11 @@ export default function Sidebar({
 
   /* ── Collapsed rail (desktop only) ──────────────────────────── */
 
-  const railButton = "h-11 w-11 rounded-2xl text-fg-muted hover:bg-raised/70 hover:text-fg hover:shadow-e1";
+  const railButton = "h-11 w-11 rounded-xl text-fg-muted hover:bg-hover hover:text-fg";
 
   const rail = (
-    <div className="flex h-full w-17 flex-col items-center gap-2 py-4">
-      <Logo size={34} className="mb-2 rounded-[10px] shadow-e2" />
+    <div className="flex h-full w-(--sidebar-rail) flex-col items-center gap-2 py-4">
+      <Logo size={34} className="mb-2" />
       <IconButton label="Expand sidebar (Ctrl+B)" onClick={onToggle} className={railButton}>
         <PanelLeft className="h-4.5 w-4.5" strokeWidth={1.9} />
       </IconButton>
@@ -141,8 +142,8 @@ export default function Sidebar({
     listBody = (
       <EmptyState
         icon={AlertCircle}
-        title="Couldn't reach the server"
-        description="Check that the API is running, then try again."
+        title="Couldn't load your chats"
+        description="Check your connection and try again."
         action={
           <Button variant="secondary" size="sm" onClick={onRetryHistory}>
             Retry
@@ -173,7 +174,7 @@ export default function Sidebar({
                 className={cn(
                   "group relative flex items-center rounded-2xl",
                   "transition-[background-color,box-shadow] duration-150 ease-standard",
-                  isActive ? "bg-raised shadow-e1" : "hover:bg-raised/60"
+                  isActive ? "bg-raised shadow-e1" : "hover:bg-hover"
                 )}
               >
                 <button
@@ -182,7 +183,7 @@ export default function Sidebar({
                   aria-current={isActive ? "page" : undefined}
                   title={chat.title}
                   className={cn(
-                    "flex min-w-0 flex-1 items-center gap-2.5 rounded-2xl py-2.5 pl-3 pr-1 text-left",
+                    "tap-target flex min-w-0 flex-1 items-center gap-2.5 rounded-2xl py-2.5 pl-3 pr-1 text-left",
                     isActive ? "text-fg" : "text-fg-muted group-hover:text-fg"
                   )}
                 >
@@ -205,12 +206,12 @@ export default function Sidebar({
                   aria-label={`Delete chat: ${chat.title}`}
                   title="Delete chat"
                   className={cn(
-                    "mr-1.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full",
+                    "tap-target mr-1.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full",
                     "text-fg-subtle transition-all duration-150",
                     "opacity-0 group-hover:opacity-100 focus-visible:opacity-100",
                     "hover:bg-danger-subtle hover:text-danger",
                     // Touch screens have no hover, so keep it reachable there.
-                    "max-md:opacity-60"
+                    "max-md:opacity-100 [@media(hover:none)]:opacity-100"
                   )}
                 >
                   <Trash2 className="h-3.5 w-3.5" strokeWidth={1.9} />
@@ -229,9 +230,9 @@ export default function Sidebar({
 
   const ragCard =
     rag.status === "ready" ? (
-      <div className="surface-card rounded-2xl p-3 shadow-e1">
+      <div className="rounded-2xl border border-line-subtle bg-raised p-3">
         <div className="flex items-center gap-2.5">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-violet-500/12 text-violet-600 dark:text-violet-300">
+          <span className={cn("flex h-9 w-9 shrink-0 items-center justify-center rounded-xl", ICON_TILE)}>
             <FileText className="h-4.5 w-4.5" strokeWidth={1.9} aria-hidden />
           </span>
           <div className="min-w-0 flex-1">
@@ -246,7 +247,7 @@ export default function Sidebar({
         </div>
       </div>
     ) : rag.status === "uploading" ? (
-      <div className="surface-card rounded-2xl p-3 shadow-e1">
+      <div className="rounded-2xl border border-line-subtle bg-raised p-3">
         <p className="truncate text-small text-fg-muted">{rag.message}</p>
         <div className="progress-indeterminate mt-2 h-1 rounded-full bg-active" />
       </div>
@@ -259,12 +260,12 @@ export default function Sidebar({
   /* ── Expanded panel ─────────────────────────────────────────── */
 
   const panel = (
-    <div className="flex h-full w-71 max-w-full flex-col">
+    <div className="flex h-full w-(--sidebar-width) max-w-full flex-col">
       {/* Brand + collapse */}
       <div className="flex h-16 shrink-0 items-center gap-2.5 px-5 pt-1">
-        <Logo size={32} className="rounded-[9px] shadow-e2" />
-        <p className="min-w-0 flex-1 truncate text-[1.0625rem] font-bold tracking-tight text-fg">
-          Zeno <span className="text-brand">AI</span>
+        <Logo size={32} />
+        <p className="min-w-0 flex-1 truncate text-h2 font-bold tracking-tight text-fg">
+          Zeno AI
         </p>
         <IconButton label="Close sidebar (Ctrl+B)" size="sm" onClick={onClose}>
           <PanelLeft className="hidden h-4.5 w-4.5 md:block" strokeWidth={1.9} />
@@ -276,9 +277,9 @@ export default function Sidebar({
       <div className="flex shrink-0 flex-col gap-2 px-4 pb-3 pt-2">
         <div
           className={cn(
-            "flex h-11 items-center gap-2.5 rounded-full bg-accent-subtle/80 px-4",
-            "ring-1 ring-transparent transition-[box-shadow,background-color] duration-150",
-            "focus-within:bg-raised focus-within:shadow-focus"
+            "flex h-11 items-center gap-2.5 rounded-full border border-line-subtle bg-raised px-4",
+            "transition-[box-shadow,border-color] duration-150",
+            "focus-within:border-accent-muted focus-within:shadow-focus"
           )}
         >
           <Search className="h-4 w-4 shrink-0 text-fg-subtle" strokeWidth={1.9} aria-hidden />
@@ -288,14 +289,14 @@ export default function Sidebar({
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search"
             aria-label="Search chats"
-            className="min-w-0 flex-1 bg-transparent text-small text-fg outline-none placeholder:text-fg-subtle"
+            className="min-w-0 flex-1 self-stretch bg-transparent text-small text-fg outline-none placeholder:text-fg-subtle"
           />
           {query && (
             <button
               type="button"
               onClick={() => setQuery("")}
               aria-label="Clear search"
-              className="shrink-0 rounded-full p-1 text-fg-subtle transition-colors hover:bg-hover hover:text-fg"
+              className="tap-target flex shrink-0 items-center justify-center rounded-full p-1 text-fg-subtle transition-colors hover:bg-hover hover:text-fg"
             >
               <X className="h-3 w-3" strokeWidth={2.25} />
             </button>
@@ -306,13 +307,13 @@ export default function Sidebar({
           type="button"
           onClick={onNewChat}
           className={cn(
-            "group flex h-11 items-center gap-2.5 rounded-full bg-accent-subtle/80 pl-1.5 pr-4",
+            "group flex h-11 items-center gap-2.5 rounded-full border border-line-subtle bg-raised pl-1.5 pr-4",
             "text-small font-medium text-fg",
-            "transition-[background-color,box-shadow] duration-150 ease-standard",
-            "hover:bg-raised hover:shadow-e1 active:scale-[0.99]"
+            "transition-[border-color,box-shadow] duration-150 ease-standard",
+            "hover:border-line hover:shadow-e1 active:scale-[0.99]"
           )}
         >
-          <span className="bg-brand flex h-8 w-8 items-center justify-center rounded-full text-white shadow-glow transition-transform duration-150 group-hover:scale-105">
+          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-active text-fg transition-transform duration-150 group-hover:scale-105">
             <SquarePen className="h-4 w-4" strokeWidth={2} aria-hidden />
           </span>
           New chat
@@ -362,7 +363,7 @@ export default function Sidebar({
       {/* Backdrop — mobile only, purely CSS-gated so it never flashes */}
       {isOpen && (
         <div
-          className="animate-fade-in fixed inset-0 z-60 bg-fg/20 backdrop-blur-[3px] md:hidden"
+          className="animate-fade-in fixed inset-0 z-60 bg-scrim md:hidden"
           onClick={onClose}
           aria-hidden
         />
@@ -376,16 +377,16 @@ export default function Sidebar({
         className={cn(
           "z-70 flex h-full flex-col overflow-hidden",
           // Phone: a floating glass drawer.
-          "glass-strong fixed inset-y-2 left-2 h-auto w-[min(18rem,calc(100vw-3rem))] rounded-3xl shadow-e3",
+          "fixed inset-y-2 left-2 h-auto w-[min(18rem,calc(100vw-3rem))] rounded-3xl border border-line bg-sidebar shadow-e3",
           "transition-transform duration-250 ease-out-soft",
           isOpen ? "translate-x-0" : "invisible -translate-x-[110%]",
           // From `md` up it lives in the flow and animates its width instead.
           "md:visible md:relative md:inset-auto md:z-auto md:h-full md:shrink-0 md:translate-x-0",
-          // Desktop: the same liquid glass, docked full height with a single
-          // hairline on its right edge. `!` because glass-strong sets a full border.
-          "md:rounded-none md:border-0! md:border-r! md:shadow-none",
+          // Desktop: docked full height, separated from the chat by a single
+          // 1px line-subtle hairline on its right edge.
+          "md:rounded-none md:border-y-0 md:border-l-0 md:border-r md:border-line-subtle md:shadow-none",
           "md:transition-[width] md:duration-200 md:ease-standard",
-          isOpen ? "md:w-71" : "md:w-17"
+          isOpen ? "md:w-(--sidebar-width)" : "md:w-(--sidebar-rail)"
         )}
       >
         {isOpen ? panel : rail}

@@ -84,11 +84,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               aria-live={t.variant === "error" ? "assertive" : "polite"}
               className={cn(
                 "animate-toast-in pointer-events-auto relative flex items-start gap-2.5",
-                "glass-strong overflow-hidden rounded-2xl py-3 pl-4 pr-2",
+                "overflow-hidden rounded-2xl border border-line bg-overlay py-3 pl-4 pr-2",
                 "shadow-e3"
               )}
             >
-              <span className={cn("absolute inset-y-2 left-1.5 w-[3px] rounded-full", bar)} aria-hidden />
+              <span className={cn("absolute inset-y-2 left-1.5 w-0.75 rounded-full", bar)} aria-hidden />
               <Icon className={cn("mt-px h-4 w-4 shrink-0", icon)} strokeWidth={1.75} aria-hidden />
               <p className="flex-1 text-small text-fg">{t.message}</p>
               <button

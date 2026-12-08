@@ -8,9 +8,9 @@ type Size = "sm" | "md";
 
 const VARIANTS: Record<Variant, string> = {
   primary:
-    "bg-brand text-white shadow-glow hover:brightness-[1.06] hover:shadow-e3 active:brightness-95 disabled:opacity-45 disabled:shadow-none",
+    "bg-accent text-on-accent hover:bg-accent-hi active:bg-accent-hi disabled:opacity-45",
   secondary:
-    "bg-raised/80 text-fg border border-line shadow-e1 hover:bg-raised hover:border-line-strong active:bg-active disabled:text-fg-faint disabled:border-line-subtle disabled:bg-transparent disabled:shadow-none",
+    "bg-raised text-fg border border-line shadow-e1 hover:border-line-strong active:bg-active disabled:text-fg-faint disabled:border-line-subtle disabled:bg-transparent disabled:shadow-none",
   ghost:
     "bg-transparent text-fg-muted hover:bg-hover hover:text-fg active:bg-active disabled:text-fg-faint disabled:hover:bg-transparent",
   accentGhost:
@@ -44,7 +44,7 @@ const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
       ref={ref}
       type={type}
       className={cn(
-        "inline-flex shrink-0 items-center justify-center rounded-full font-medium",
+        "tap-target inline-flex shrink-0 items-center justify-center rounded-full font-medium",
         "transition-[background-color,border-color,color,box-shadow,filter,transform] duration-150 ease-standard",
         "active:scale-[0.985] disabled:pointer-events-none",
         SIZES[size],
@@ -82,7 +82,7 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(
         aria-label={label}
         title={tooltip ? label : undefined}
         className={cn(
-          "inline-flex shrink-0 items-center justify-center rounded-full",
+          "tap-target inline-flex shrink-0 items-center justify-center rounded-full",
           "transition-[background-color,color,box-shadow,transform] duration-150 ease-standard",
           "active:scale-95 disabled:pointer-events-none",
           size === "sm" ? "h-8 w-8" : "h-9 w-9",

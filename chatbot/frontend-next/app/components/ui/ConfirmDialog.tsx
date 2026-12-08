@@ -37,7 +37,7 @@ export default function ConfirmDialog({
   return (
     <div className="fixed inset-0 z-90 flex items-center justify-center p-4">
       <div
-        className="animate-fade-in absolute inset-0 bg-fg/25 backdrop-blur-sm"
+        className="animate-fade-in absolute inset-0 bg-scrim"
         onClick={onCancel}
         aria-hidden
       />
@@ -47,7 +47,7 @@ export default function ConfirmDialog({
         aria-modal="true"
         aria-labelledby="confirm-title"
         aria-describedby="confirm-description"
-        className="animate-dialog-in glass-strong relative w-full max-w-sm rounded-3xl p-6 shadow-e3"
+        className="animate-dialog-in relative w-full max-w-sm rounded-3xl border border-line bg-overlay p-6 shadow-e3"
       >
         <div className="flex items-start gap-3">
           {destructive && (

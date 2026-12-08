@@ -64,13 +64,13 @@ export default function ModelPicker({ models, selectedModel, onSelectModel }: Mo
         aria-expanded={open}
         title={`${activeModel.family} · ${activeModel.model}`}
         className={cn(
-          "glass-panel flex h-9 max-w-[14rem] items-center gap-1.5 rounded-full pl-2 pr-3 shadow-e1",
+          "tap-target flex h-9 max-w-56 items-center gap-1.5 rounded-full border border-line-subtle bg-raised pl-2 pr-3 shadow-e1",
           "text-small font-medium text-fg",
           "transition-shadow duration-150 ease-standard hover:shadow-e2",
           open && "shadow-e2"
         )}
       >
-        <span className="bg-brand flex h-5.5 w-5.5 shrink-0 items-center justify-center rounded-full text-white">
+        <span className="flex h-5.5 w-5.5 shrink-0 items-center justify-center rounded-full bg-active text-fg-muted">
           <Sparkles className="h-3 w-3" strokeWidth={2.25} aria-hidden />
         </span>
         <span className="truncate">{activeModel.label}</span>
@@ -89,7 +89,7 @@ export default function ModelPicker({ models, selectedModel, onSelectModel }: Mo
           role="menu"
           aria-label="Choose a model"
           className={cn(
-            "animate-pop-in glass-strong absolute left-0 top-full z-40 mt-2 w-72",
+            "animate-pop-in absolute left-0 top-full z-40 mt-2 w-72 border border-line bg-overlay",
             "overflow-hidden rounded-2xl p-1.5 shadow-e3"
           )}
         >
@@ -109,7 +109,7 @@ export default function ModelPicker({ models, selectedModel, onSelectModel }: Mo
                   onSelectModel(model.id);
                 }}
                 className={cn(
-                  "flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left",
+                  "tap-target flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left",
                   "transition-colors duration-150 ease-standard",
                   isActive ? "bg-accent-subtle text-fg" : "text-fg-muted hover:bg-hover hover:text-fg"
                 )}
