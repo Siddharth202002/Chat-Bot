@@ -17,6 +17,7 @@ import { useUserLocation } from "./hooks/useUserLocation";
 import { needsLocation } from "./lib/location";
 import { closeDanglingMarkup } from "./lib/streamingMarkdown";
 import { parseToolActivity, upsertToolActivity } from "./lib/tools";
+import { parseImageSearch, parseImageSearchList, upsertImageSearch } from "./lib/images";
 import { useIsDesktop } from "./lib/useMediaQuery";
 import { useTheme } from "./lib/useTheme";
 
@@ -733,6 +734,22 @@ export default function Home() {
                 continue;
               }
 
+              if (parsed.image_search) {
+                // A finished image search: its gallery belongs to this turn's
+                // answer and renders above the text that introduces it.
+                const gallery = parseImageSearch(parsed.image_search);
+                if (gallery) {
+                  setMessages((prev) =>
+                    prev.map((m) =>
+                      m.id === assistantId
+                        ? { ...m, images: upsertImageSearch(m.images, gallery) }
+                        : m
+                    )
+                  );
+                }
+                continue;
+              }
+
               if (parsed.token !== undefined) {
                 const token = typeof parsed.token === "string"
                   ? parsed.token
@@ -1013,6 +1030,7 @@ export default function Home() {
               role: "user" | "assistant";
               content: string;
               created_at?: string | null;
+              images?: unknown;
             }) => ({
               id: generateId(),
               // What Edit and Retry address the turn by. A reloaded
@@ -1021,6 +1039,9 @@ export default function Home() {
               role: msg.role,
               content: extractContent(msg.content),
               timestamp: parseTimestamp(msg.created_at),
+              // Galleries survive a reload: the server rebuilds them from the
+              // stored search results.
+              images: parseImageSearchList(msg.images),
             })
           );
           setMessages(loadedMessages);
