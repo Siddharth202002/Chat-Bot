@@ -1,7 +1,7 @@
 """
 FastAPI server wrapping the chatbot backend.
 Exposes POST /api/chat, POST /api/chat/stream, POST /api/chat/{thread_id}/fork,
-and GET /api/health.
+POST /api/images/search and GET /api/health.
 """
 
 import json
@@ -23,10 +23,11 @@ from fastapi import (
     UploadFile,
 )
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator, model_validator
 from starlette.background import BackgroundTask
 
+import image_search
 import location_service
 import location_state
 import memory_config
@@ -40,6 +41,7 @@ from chatbot_backend import (
     JWT_COOKIE_NAME,
     JWT_EXP_SECONDS,
     StreamEvent,
+    StreamImageResults,
     StreamToolActivity,
     StreamTurnCommitted,
     ThreadBusy,
@@ -570,6 +572,12 @@ async def _sse_events(
                 }
                 yield f"data: {json.dumps(tool_payload, default=str)}\n\n"
                 continue
+            # A finished image search: the gallery the client renders inside
+            # this turn's answer. `id` matches the tool frame of the same call.
+            if isinstance(event, StreamImageResults):
+                images_payload = {"image_search": {**event.payload, "id": event.call_id}}
+                yield f"data: {json.dumps(images_payload, default=str)}\n\n"
+                continue
             yield f"data: {json.dumps({'token': event})}\n\n"
         yield f"data: {json.dumps({'done': True})}\n\n"
     except ResponseInterrupted as e:
@@ -703,6 +711,44 @@ async def remove_memory(
     if not await delete_user_memory(user["id"], memory_id):
         raise HTTPException(status_code=404, detail="Memory not found.")
     return {"status": "ok"}
+
+
+# Error code -> HTTP status for the image-search endpoint. The body is always an
+# ImageSearchResponse, so the client reads one shape whatever happened.
+_IMAGE_ERROR_STATUS = {
+    image_search.IMAGE_SEARCH_INVALID_QUERY: 400,
+    image_search.IMAGE_SEARCH_USER_RATE_LIMITED: 429,
+    image_search.IMAGE_SEARCH_RATE_LIMITED: 429,
+    image_search.IMAGE_SEARCH_TIMEOUT: 504,
+    image_search.IMAGE_SEARCH_NOT_CONFIGURED: 503,
+    image_search.IMAGE_SEARCH_QUOTA_EXCEEDED: 503,
+}
+
+
+@app.post("/api/images/search")
+async def search_images_endpoint(
+    req: image_search.ImageSearchRequest,
+    user: UserRecord = Depends(current_user),
+) -> JSONResponse:
+    """
+    Run an image search outside a chat turn.
+
+    The gallery's Retry and "Reload images" buttons use this: an image on a
+    third-party site can move or disappear after the search was stored. Same
+    cache, same per-user limit, same key-free responses as the agent tool.
+    """
+    try:
+        result = await image_search.search_images(
+            req.query, user_id=user["id"], page=req.page, per_page=req.per_page
+        )
+        return JSONResponse(result.model_dump())
+    except image_search.ImageSearchError as exc:
+        body = image_search.error_response(
+            image_search.normalize_query(req.query), exc, page=req.page
+        )
+        return JSONResponse(
+            body.model_dump(), status_code=_IMAGE_ERROR_STATUS.get(exc.code, 502)
+        )
 
 
 @app.get("/api/chat/{thread_id}")

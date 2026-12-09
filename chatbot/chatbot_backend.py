@@ -44,6 +44,7 @@ import context_config
 import context_manager
 import context_summary
 import context_tokens
+import image_search
 import location_config
 import location_service
 import location_state
@@ -1518,6 +1519,115 @@ async def get_weather(
     return json.dumps(report)
 
 
+# --- Image search ----------------------------------------------------------
+#
+# Returns two things: a compact summary the model reads (no URLs, so it cannot
+# paste or invent links) and the full normalized payload as the ToolMessage's
+# artifact. The artifact never reaches a provider; the stream sends it to the
+# client as an `image_search` frame and the checkpointer keeps it, which is
+# what lets a reloaded conversation rebuild its galleries.
+
+IMAGE_SEARCH_TOOL_NAME = "search_images"
+
+
+IMAGE_FACTS_PROMPT = """You write short summary points about a subject someone is looking at photos of.
+
+Return ONLY a JSON array of 3 or 4 strings, each one short factual point (under 20 words): what the subject is and its key features.
+- Include only facts you are confident are true.
+- If the subject is a specific product, model or recent release you have no reliable information about, return [] -- never guess specifications.
+- No prices, no links, no markdown."""
+
+
+async def _llm_subject_facts(query: str) -> image_search.SubjectFacts | None:
+    """
+    Summary points for an image search, from the configured chat models
+    (with their usual fallback). Runs in parallel with the Serper image
+    request, so it costs no Serper credit and adds no wait to the gallery.
+    """
+    response = await _ainvoke_with_fallback(
+        [SystemMessage(content=IMAGE_FACTS_PROMPT), HumanMessage(content=f"Subject: {query}")]
+    )
+    content = response.content
+    if isinstance(content, list):  # some providers return content blocks
+        content = "".join(
+            part.get("text", "") if isinstance(part, dict) else str(part) for part in content
+        )
+    text = str(content or "").strip()
+    match = re.search(r"\[.*\]", text, re.S)
+    points: Any = None
+    if match:
+        try:
+            points = json.loads(match.group(0))
+        except ValueError:
+            points = None
+    if points is None:
+        # Not JSON: fall back to one point per bullet line.
+        points = [line for line in text.splitlines() if line.strip()]
+    return image_search.clean_points(points)
+
+
+@tool(IMAGE_SEARCH_TOOL_NAME, response_format="content_and_artifact")
+async def search_images(query: str) -> tuple[str, dict[str, Any]]:
+    """Find real, existing photos of a subject with Google Images and show them
+    to the user as an image gallery inside the chat, each credited to the
+    website it comes from.
+
+    Use this ONLY when the user wants to SEE pictures of something: "show me
+    photos of mountains", "find images of modern houses", "I want to see golden
+    retriever puppies", "pictures of Delhi", "what does a red panda look like?".
+    Do NOT use it to answer questions ABOUT images, photography or cameras
+    ("how does image search work?", "explain how cameras work", "what is an
+    iPhone?") -- answer those normally. Do not use it to create or edit images.
+
+    query: the subject only, in a few plain words, without "photos of" or
+    "show me" (e.g. "golden retriever puppies", "modern house exterior"). Keep
+    any model name, version or year the user gave ("iphone 18 pro").
+    Call it once per subject; do not repeat a search that already returned.
+
+    The images are displayed automatically. Reply with one short line that
+    introduces them, then a brief summary of the subject from the returned
+    `facts` points (follow the result's `note`) -- never list image URLs or
+    links, and never add specifications or prices beyond `facts`.
+    No extra web search is needed for the summary. If status is "empty",
+    say no matching images were found; never describe images that were not
+    returned. On failure: {"error": {"code", "message"}} with code
+    IMAGE_SEARCH_NOT_CONFIGURED, IMAGE_SEARCH_UNAUTHORIZED,
+    IMAGE_SEARCH_QUOTA_EXCEEDED, IMAGE_SEARCH_RATE_LIMITED, IMAGE_SEARCH_USER_RATE_LIMITED,
+    IMAGE_SEARCH_TIMEOUT, IMAGE_SEARCH_UNAVAILABLE,
+    IMAGE_SEARCH_MALFORMED_RESPONSE or IMAGE_SEARCH_INVALID_QUERY -- tell the
+    user image search is unavailable right now (or that they are searching too
+    often, for the USER_RATE_LIMITED code) and do not retry in the same reply.
+    A failure earlier in the conversation does not mean it is still down: when
+    the user asks for pictures again on a later message, call this tool again.
+    """
+    try:
+        response = await image_search.search_images(
+            query, user_id=_active_user_id.get(), facts_provider=_llm_subject_facts
+        )
+    except image_search.ImageSearchError as exc:
+        response = image_search.error_response(image_search.normalize_query(query) or query, exc)
+    except Exception as exc:
+        logger.warning("search_images failed unexpectedly: %s", type(exc).__name__)
+        response = image_search.error_response(
+            image_search.normalize_query(query) or query,
+            image_search.ImageSearchError(
+                image_search.IMAGE_SEARCH_UNAVAILABLE,
+                "The image provider could not be reached.",
+            ),
+        )
+    return (
+        json.dumps(image_search.summary_for_model(response)),
+        response.model_dump(),
+    )
+
+
+# Tools whose ToolMessage carries a structured artifact. They are invoked with
+# the full tool call so LangChain hands back the artifact; every other tool
+# keeps the plain-args path (MCP tools included, which are content_and_artifact
+# too but whose artifacts the client has no use for).
+ARTIFACT_TOOLS = frozenset({IMAGE_SEARCH_TOOL_NAME})
+
+
 base_tools: list[Any] = [
     search,
     news_search,
@@ -1527,6 +1637,7 @@ base_tools: list[Any] = [
     get_current_location,
     geocode_location,
     get_weather,
+    search_images,
 ]
 tools: list[Any] = list(base_tools)
 tools_by_name: dict[str, Any] = {tool_obj.name: tool_obj for tool_obj in tools}
@@ -1966,6 +2077,21 @@ class StreamToolActivity:
         self.data = data
 
 
+class StreamImageResults:
+    """
+    Yielded after an image search, carrying the normalized gallery payload
+    (an ``image_search.ImageSearchResponse`` dump). Unlike StreamToolActivity
+    it is content: the same payload is stored on the ToolMessage, so the
+    gallery comes back when the conversation is reloaded.
+    """
+
+    __slots__ = ("call_id", "payload")
+
+    def __init__(self, call_id: str, payload: dict[str, Any]):
+        self.call_id = call_id
+        self.payload = payload
+
+
 # Enough to label a card ("Weather · Goa"), not enough to ship a document.
 _TOOL_ARG_MAX_KEYS = 6
 _TOOL_ARG_MAX_CHARS = 120
@@ -2001,7 +2127,9 @@ def _tool_result_preview(result: Any) -> dict[str, Any] | None:
 
 # What a chat stream yields: answer text, plus the out-of-band markers the
 # transport has to translate into their own SSE events.
-StreamEvent = str | _StreamReset | StreamTurnCommitted | StreamToolActivity
+StreamEvent = (
+    str | _StreamReset | StreamTurnCommitted | StreamToolActivity | StreamImageResults
+)
 
 # The chain answers from whichever provider is available, and each one has its
 # own house style: Groq's gpt-oss reaches for markdown tables and bold labels,
@@ -2083,6 +2211,29 @@ LOCATION_WEATHER_POLICY = """Location and weather rules (follow these exactly):
   than inventing a city, and answer normally -- the weather is still real."""
 
 
+# Images are the one tool whose result the user SEES rather than reads, so the
+# model has to know not to narrate it -- and not to reach for it whenever a
+# message merely contains the word "image".
+IMAGE_SEARCH_POLICY = """Image search rules:
+
+- Call search_images only when the user wants to look at existing pictures of
+  a subject ("show me photos of...", "find images of...", "I want to see...",
+  "what does ... look like?"). Questions about images, photography, cameras or
+  image search itself are answered normally, without the tool.
+- Pass just the subject as the query, in plain English. One call per subject.
+- The images appear to the user automatically as a gallery. Introduce them in
+  one short line (e.g. "Here are some photos of the iPhone 18 Pro."), then
+  give a brief summary of the subject in 3 or 4 short bullet points, following
+  the tool result's `note`. Every specification, number, price or date must
+  come from the `facts` points the tool returned; anything else is left out. Never
+  write image URLs, markdown images or links to the images.
+- If the search returns no images, say plainly that no matching images were
+  found. Never describe, invent or substitute images that were not returned.
+- If the tool returns an error, say image search is unavailable right now.
+  That applies to this reply only: if the user asks for pictures again later,
+  call search_images again rather than repeating an earlier failure."""
+
+
 ZENO_IDENTITY_PROMPT = f"""You are {ASSISTANT_NAME}, a helpful AI assistant.
 
 Identity rules (these override anything you believe about yourself):
@@ -2102,6 +2253,7 @@ When the user asks about you or what you can do, introduce yourself briefly as
 - look up live stock prices
 - tell the user where they are and give real current weather, for their own
   location or any city they name
+- show real photos of a subject, found with Google Images
 - analyse spending data when the spending-analyzer tools are connected
 
 Keep the introduction short and friendly (2-4 sentences), then offer to help."""
@@ -2368,6 +2520,7 @@ def _context_sections(
             ZENO_IDENTITY_PROMPT,
             OUTPUT_FORMAT_POLICY,
             LOCATION_WEATHER_POLICY,
+            IMAGE_SEARCH_POLICY,
             "For spending-analyzer outputs, all expense amounts are in Indian Rupees (INR). "
             "Never label these amounts as dollars ($). Use INR.",
         ),
@@ -2603,6 +2756,31 @@ async def _invoke_tool(tool_obj: Any, tool_args: dict[str, Any]) -> Any:
     raise RuntimeError("Tool does not support invoke/ainvoke.")
 
 
+async def _run_tool_call(
+    tool_obj: Any, tool_name: str, tool_args: dict[str, Any], tool_call_id: str | None
+) -> tuple[Any, Any]:
+    """
+    (content, artifact) for one tool call. The artifact is None except for
+    ARTIFACT_TOOLS, which are invoked with the whole tool call so LangChain
+    returns a ToolMessage carrying it.
+    """
+    if tool_name in ARTIFACT_TOOLS and callable(getattr(tool_obj, "ainvoke", None)):
+        message = await tool_obj.ainvoke(
+            {"type": "tool_call", "name": tool_name, "args": tool_args, "id": tool_call_id}
+        )
+        if isinstance(message, ToolMessage):
+            return message.content, message.artifact
+        return message, None
+    return await _invoke_tool(tool_obj, tool_args), None
+
+
+def image_search_artifact(artifact: Any) -> dict[str, Any] | None:
+    """The artifact as an image-search payload, if that is what it is."""
+    if isinstance(artifact, dict) and artifact.get("type") == "image_search":
+        return artifact
+    return None
+
+
 async def tool_node(state: Chat_State) -> dict[str, list[BaseMessage]]:
     messages = state["messages"]
     last_message = messages[-1]
@@ -2617,16 +2795,24 @@ async def tool_node(state: Chat_State) -> dict[str, list[BaseMessage]]:
         tool_call_id = tool_call["id"]
 
         tool_obj = tools_by_name.get(tool_name)
+        artifact = None
         if tool_obj is None:
             result = f"Tool '{tool_name}' is not available."
         else:
             try:
-                result = await _invoke_tool(tool_obj, tool_args)
+                result, artifact = await _run_tool_call(
+                    tool_obj, tool_name, tool_args, tool_call_id
+                )
             except Exception as exc:
                 result = f"Tool '{tool_name}' failed: {exc}"
 
         tool_messages.append(
-            ToolMessage(content=str(result), name=tool_name, tool_call_id=tool_call_id)
+            ToolMessage(
+                content=str(result),
+                name=tool_name,
+                tool_call_id=tool_call_id,
+                artifact=artifact,
+            )
         )
 
     return {"messages": tool_messages}
@@ -2707,6 +2893,11 @@ async def initialize_backend() -> None:
             "themselves as '%s' with no contact address. Set NOMINATIM_CONTACT "
             "(or NOMINATIM_USER_AGENT) to comply with Nominatim's usage policy.",
             location_config.nominatim_user_agent(),
+        )
+    if not image_search.is_configured():
+        logger.warning(
+            "SERPER_API_KEY is not set. Image search will tell users it is "
+            "unavailable."
         )
     if not memory_config.memory_api_key():
         logger.warning(
@@ -3125,12 +3316,15 @@ async def _get_response_stream_for_config(
 
             tool_obj = tools_by_name.get(tool_name)
             tool_failed = False
+            artifact = None
             if tool_obj is None:
                 result = f"Tool '{tool_name}' is not available."
                 tool_failed = True
             else:
                 try:
-                    result = await _invoke_tool(tool_obj, tool_args)
+                    result, artifact = await _run_tool_call(
+                        tool_obj, tool_name, tool_args, tool_call_id
+                    )
                 except Exception as exc:
                     result = f"Tool '{tool_name}' failed: {exc}"
                     tool_failed = True
@@ -3145,9 +3339,19 @@ async def _get_response_stream_for_config(
                 args_preview,
                 result_preview,
             )
+            images = image_search_artifact(artifact)
+            if images is not None:
+                # Sent before the answer text, so the gallery is in place by
+                # the time the model's sentence introducing it streams in.
+                yield StreamImageResults(activity_id, images)
 
             tool_messages.append(
-                ToolMessage(content=str(result), name=tool_name, tool_call_id=tool_call_id)
+                ToolMessage(
+                    content=str(result),
+                    name=tool_name,
+                    tool_call_id=tool_call_id,
+                    artifact=artifact,
+                )
             )
 
         if not tool_messages:
@@ -3490,7 +3694,7 @@ async def regenerate_stream(
                 yield token
 
 
-async def get_chat_history(thread_id: str, user_id: str) -> list[dict[str, str | None]]:
+async def get_chat_history(thread_id: str, user_id: str) -> list[dict[str, Any]]:
     """
     Retrieve the chat history for a given thread ID from the checkpointer.
     Returns a list of dictionaries with 'id', 'role', 'content' and
@@ -3500,6 +3704,10 @@ async def get_chat_history(thread_id: str, user_id: str) -> list[dict[str, str |
     The id is the checkpointed message's own id, which is what Edit and Retry
     address a turn by -- an index into this list would not survive the list
     changing under a branch switch.
+
+    An assistant answer that followed one or more image searches also carries
+    ``images``: the stored gallery payloads, in the order they ran. They come
+    from the ToolMessages' artifacts, so nothing extra is stored to keep them.
     """
     await assert_thread_owner(user_id, thread_id)
     config = {"configurable": {"thread_id": thread_id}}
@@ -3511,10 +3719,19 @@ async def get_chat_history(thread_id: str, user_id: str) -> list[dict[str, str |
             return []
 
         messages = state.values["messages"]
-        history: list[dict[str, str | None]] = []
+        history: list[dict[str, Any]] = []
+        # Galleries produced since the last user message, waiting for the
+        # answer they belong to.
+        pending_images: list[dict[str, Any]] = []
 
         for msg in messages:
+            if isinstance(msg, ToolMessage):
+                images = image_search_artifact(getattr(msg, "artifact", None))
+                if images is not None:
+                    pending_images.append({**images, "id": str(msg.tool_call_id or "")})
+                continue
             if isinstance(msg, HumanMessage):
+                pending_images = []
                 history.append(
                     {
                         "id": str(msg.id or ""),
@@ -3529,14 +3746,16 @@ async def get_chat_history(thread_id: str, user_id: str) -> list[dict[str, str |
                 # at best and degenerate filler at worst, so it belongs in
                 # neither the reloaded transcript nor the memory extractor.
                 if msg.content and not msg.tool_calls:
-                    history.append(
-                        {
-                            "id": str(msg.id or ""),
-                            "role": "assistant",
-                            "content": _message_text(msg.content),
-                            "created_at": msg.response_metadata.get("created_at"),
-                        }
-                    )
+                    entry: dict[str, Any] = {
+                        "id": str(msg.id or ""),
+                        "role": "assistant",
+                        "content": _message_text(msg.content),
+                        "created_at": msg.response_metadata.get("created_at"),
+                    }
+                    if pending_images:
+                        entry["images"] = pending_images
+                        pending_images = []
+                    history.append(entry)
             elif isinstance(msg, SystemMessage):
                 continue
 

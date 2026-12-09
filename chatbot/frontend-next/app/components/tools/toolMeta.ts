@@ -4,6 +4,7 @@ import {
   CloudSun,
   FileSearch,
   Globe,
+  Images,
   LocateFixed,
   MapPin,
   Newspaper,
@@ -89,6 +90,12 @@ const KNOWN: Record<string, ToolMeta> = {
     running: "Looking up the place",
     icon: MapPin,
     subject: (t) => str(t.data?.label) ?? str(t.args.place),
+  },
+  search_images: {
+    label: "Image search",
+    running: "Finding photos",
+    icon: Images,
+    subject: (t) => str(t.args.query),
   },
   get_weather: {
     label: "Weather",

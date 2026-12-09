@@ -17,6 +17,9 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
 import ToolActivityList, { isResultCard } from "../tools/ToolCard";
+import ImageGallery from "../images/ImageGallery";
+import ImageGallerySkeleton from "../images/ImageGallerySkeleton";
+import type { ImageSearchResult } from "@/app/lib/images";
 import Button from "../ui/Button";
 import Logo from "../ui/Logo";
 
@@ -39,6 +42,11 @@ export interface Message {
   answeredBy?: string | null;
   /** Tool calls made while producing this answer. Live-stream only. */
   tools?: ToolActivity[];
+  /**
+   * Image searches made for this answer, rendered as galleries above it.
+   * Arrive live as `image_search` frames, and come back with the history.
+   */
+  images?: ImageSearchResult[];
   role: "user" | "assistant";
   content: string;
   /** When the message was written. Null for history saved before the server recorded it. */
@@ -71,6 +79,9 @@ interface MessageBubbleProps {
   /** Retry from the inline error notice of a failed reply. */
   onRetryError?: (message: Message) => void;
 }
+
+/** The backend tool whose results render as a gallery rather than a card. */
+const IMAGE_TOOL = "search_images";
 
 /** Message actions are revealed on hover, which touch screens do not have. */
 const ACTION_ROW =
@@ -472,9 +483,17 @@ function MessageBubbleInner({
   }
 
   const tools = message.tools ?? [];
+  const galleries = message.images ?? [];
+  // An image search shows a gallery skeleton instead of a progress card, and
+  // its finished gallery instead of a "done" card.
+  const searches = tools.filter((t) => t.name === IMAGE_TOOL);
+  const otherTools = tools.filter((t) => t.name !== IMAGE_TOOL);
+  const pendingSearches = searches.filter(
+    (t) => t.status === "running" && !galleries.some((g) => g.id === t.id)
+  );
   // Once the answer text arrives, progress cards step aside; result cards
   // (a finished weather reading) stay, so the reply keeps both.
-  const visibleTools = contentStr ? tools.filter(isResultCard) : tools;
+  const visibleTools = contentStr ? otherTools.filter(isResultCard) : otherTools;
 
   return (
     <div
@@ -490,6 +509,16 @@ function MessageBubbleInner({
             (the model going back for another tool) empties the text, so the
             progress cards come back for that round. */}
         {visibleTools.length > 0 && <ToolActivityList tools={visibleTools} />}
+
+        {pendingSearches.map((t) => (
+          <ImageGallerySkeleton
+            key={t.id}
+            query={typeof t.args.query === "string" ? t.args.query : undefined}
+          />
+        ))}
+        {galleries.map((g) => (
+          <ImageGallery key={g.id} result={g} />
+        ))}
 
         {/* Answer text sits directly on the page; only code and output
             blocks inside it get a card (see CodeBlock). */}
@@ -555,6 +584,7 @@ const MessageBubble = memo(MessageBubbleInner, (prev, next) => {
   // Tool cards update while the answer has no text yet, i.e. before the
   // bubble counts as streaming, so they need their own check.
   if (prev.message.tools !== next.message.tools) return false;
+  if (prev.message.images !== next.message.images) return false;
   return prev.message.content === next.message.content && prev.message.id === next.message.id;
 });
 
