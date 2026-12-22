@@ -9,19 +9,31 @@ concurrency: deploy
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    environment: production
     timeout-minutes: 30
+    env:
+      SERVER_HOST: ${{ secrets.SERVER_HOST }}
+      SERVER_USER: ${{ secrets.SERVER_USER }}
+      SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+      SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
     steps:
       - name: Set up SSH
         run: |
           mkdir -p ~/.ssh
-          echo "${{ secrets.SSH_PRIVATE_KEY }}" > ~/.ssh/id_ed25519
-          echo "${{ secrets.SSH_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+          HOST=$(printf '%s' "$SERVER_HOST" | tr -d '[:space:]')
+          HOSTKEY=$(printf '%s' "$SSH_KNOWN_HOSTS" | tr -d '[:space:]' | grep -oE 'AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+/]{43}' | head -n 1) || true
+          if [ -z "$HOSTKEY" ]; then echo "SSH_KNOWN_HOSTS has no valid ssh-ed25519 key"; exit 1; fi
+          echo "$HOST ssh-ed25519 $HOSTKEY" > ~/.ssh/known_hosts
+          printf '%s\n' "$SSH_PRIVATE_KEY" | tr -d '\r' > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
+          ssh-keygen -y -P "" -f ~/.ssh/id_ed25519 > /dev/null || { echo "SSH_PRIVATE_KEY is incomplete"; exit 1; }
+          echo "Host key GitHub expects:"
+          ssh-keygen -lf ~/.ssh/known_hosts
 
       - name: Deploy
         run: |
-          ssh -o ServerAliveInterval=30 ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }} 'bash -s' << 'EOF'
+          HOST=$(printf '%s' "$SERVER_HOST" | tr -d '[:space:]')
+          LOGIN=$(printf '%s' "$SERVER_USER" | tr -d '[:space:]')
+          ssh -o ServerAliveInterval=30 "$LOGIN@$HOST" 'bash -s' << 'EOF'
           deploy() {
             set -e
             if [ -s ~/.nvm/nvm.sh ]; then source ~/.nvm/nvm.sh; fi
