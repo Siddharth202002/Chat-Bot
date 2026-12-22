@@ -1,0 +1,45 @@
+name: Deploy chatbot
+
+on:
+  push:
+    branches: [main]
+
+concurrency: deploy
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Set up SSH
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.SSH_PRIVATE_KEY }}" > ~/.ssh/id_ed25519
+          echo "${{ secrets.SSH_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/id_ed25519
+
+      - name: Deploy
+        run: |
+          ssh -o ServerAliveInterval=30 ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }} 'bash -s' << 'EOF'
+          deploy() {
+            set -e
+            if [ -s ~/.nvm/nvm.sh ]; then source ~/.nvm/nvm.sh; fi
+
+            cd ~/Chat-Bot
+            git pull --ff-only origin main
+
+            cd ~/Chat-Bot/chatbot
+            venv/bin/pip install -r requirements.txt
+
+            cd frontend-next
+            npm ci
+            npm run build
+
+            sudo systemctl restart chatbot-backend chatbot-frontend
+
+            curl -fsS --retry 10 --retry-delay 3 --retry-connrefused http://localhost:8000/api/health
+            curl -fsS --retry 10 --retry-delay 3 --retry-connrefused -o /dev/null http://localhost:3000
+            echo "Deployed successfully"
+          }
+          deploy
+          EOF
