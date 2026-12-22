@@ -23,7 +23,7 @@ python-multipart==0.0.22        # needed by FastAPI for the PDF UploadFile endpo
 # --- LangGraph agent + SQLite chat memory (chatbot_backend.py) ---
 langgraph==1.0.8
 langgraph-checkpoint-sqlite==3.0.3   # AsyncSqliteSaver -> chat_memory.db
-langchain-core==1.2.19
+langchain-core>=1.6.1,<2.0
 aiosqlite==0.22.1
 
 # --- LLM providers ---------------------------------------------------------
